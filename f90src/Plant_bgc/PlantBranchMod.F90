@@ -4,7 +4,8 @@ module PlantBranchMod
 ! module for plant biological transformations
   use minimathmod,   only: isclose, safe_adb, AZMAX1
   use data_kind_mod, only: r8 => DAT_KIND_R8,yearIJ_type
-  use EcoSIMCtrlMod, only: etimer, guard_floor_dying_stand, CPOOL_DIV_FLOOR_dying
+!Jing Tao (2026-12-02, branch fix/r2-senesc-overflow): guard_senesc_overflow added to the import, read in SenescenceBranch
+  use EcoSIMCtrlMod, only: etimer, guard_floor_dying_stand, CPOOL_DIV_FLOOR_dying, guard_senesc_overflow
   use PlantBalMod
   use ElmIDMod
   use DebugToolMod
@@ -4028,6 +4029,21 @@ module PlantBranchMod
       ! Bound it by every remaining donor pool; other processes may change tissue stoichiometry.
       RSpecKillLeaf=MAX(0._r8,MIN(1._r8,RSpecKillLeafPetol))
       IF(LeafSenescInitialElms_brch(ielmc,NB,NZ).LE.ZERO4Groth_pft(NZ))RSpecKillLeaf=0._r8
+! --- Jing Tao (2026-12-02, branch fix/r2-senesc-overflow) ---
+! With guard_senesc_overflow on, each MIN(R, A/B) of this clip is SenescClipFrac(R, A, B), which forms A/B only
+! where A < R*B: a subnormal initial pool B passes the > 0 test and A/B overflows. Off: the original lines below.
+      IF(guard_senesc_overflow)THEN
+        DO NE=1,NumPlantChemElms
+          IF(LeafSenescInitialElms_brch(NE,NB,NZ).GT.0._r8)THEN
+            RSpecKillLeaf=SenescClipFrac(RSpecKillLeaf,MAX(0._r8,LeafElmntNode_brch(NE,K,NB,NZ)),LeafSenescInitialElms_brch(NE,NB,NZ))
+            RSpecKillLeaf=SenescClipFrac(RSpecKillLeaf,MAX(0._r8,LeafStrutElms_brch(NE,NB,NZ)),LeafSenescInitialElms_brch(NE,NB,NZ))
+          ENDIF
+        ENDDO
+        IF(LeafAreaDying_brch(NB,NZ).GT.0._r8)THEN
+          RSpecKillLeaf=SenescClipFrac(RSpecKillLeaf,MAX(0._r8,LeafArea_node(K,NB,NZ)),LeafAreaDying_brch(NB,NZ))
+          RSpecKillLeaf=SenescClipFrac(RSpecKillLeaf,MAX(0._r8,LeafAreaLive_brch(NB,NZ)),LeafAreaDying_brch(NB,NZ))
+        ENDIF
+      ELSE
       DO NE=1,NumPlantChemElms
         IF(LeafSenescInitialElms_brch(NE,NB,NZ).GT.0._r8)THEN
           RSpecKillLeaf=MIN(RSpecKillLeaf,MAX(0._r8,LeafElmntNode_brch(NE,K,NB,NZ))/LeafSenescInitialElms_brch(NE,NB,NZ), &
@@ -4038,6 +4054,7 @@ module PlantBranchMod
         RSpecKillLeaf=MIN(RSpecKillLeaf,MAX(0._r8,LeafArea_node(K,NB,NZ))/LeafAreaDying_brch(NB,NZ))
       IF(LeafAreaDying_brch(NB,NZ).GT.0._r8) &
         RSpecKillLeaf=MIN(RSpecKillLeaf,MAX(0._r8,LeafAreaLive_brch(NB,NZ))/LeafAreaDying_brch(NB,NZ))
+      ENDIF
       !
       !       NON-REMOBILIZABLE C,N,P BECOMES LitrFall ALLOCATED
       !       TO FRACTIONS SET IN 'STARTQ'
@@ -4125,6 +4142,17 @@ module PlantBranchMod
       ! Bound it by every remaining donor pool; other processes may change tissue stoichiometry.
       RSpecKillPetol=MAX(0._r8,MIN(1._r8,RSpecKillLeafPetol))
       IF(PetolSenescInitialElms_brch(ielmc,NB,NZ).LE.ZERO4Groth_pft(NZ))RSpecKillPetol=0._r8
+!Jing Tao (2026-12-02, branch fix/r2-senesc-overflow): the petiole clip takes the same guarded form as the leaf clip above
+      IF(guard_senesc_overflow)THEN
+        DO NE=1,NumPlantChemElms
+          IF(PetolSenescInitialElms_brch(NE,NB,NZ).GT.0._r8)THEN
+            RSpecKillPetol=SenescClipFrac(RSpecKillPetol,MAX(0._r8,PetolShethElmntNode_brch(NE,K,NB,NZ)),PetolSenescInitialElms_brch(NE,NB,NZ))
+            RSpecKillPetol=SenescClipFrac(RSpecKillPetol,MAX(0._r8,PetolShethStrutElms_brch(NE,NB,NZ)),PetolSenescInitialElms_brch(NE,NB,NZ))
+          ENDIF
+        ENDDO
+        IF(CanPBranchHeight(NB,NZ).GT.0._r8) &
+          RSpecKillPetol=SenescClipFrac(RSpecKillPetol,MAX(0._r8,PetoleLength_node(K,NB,NZ)),CanPBranchHeight(NB,NZ))
+      ELSE
       DO NE=1,NumPlantChemElms
         IF(PetolSenescInitialElms_brch(NE,NB,NZ).GT.0._r8)THEN
           RSpecKillPetol=MIN(RSpecKillPetol,MAX(0._r8,PetolShethElmntNode_brch(NE,K,NB,NZ))/PetolSenescInitialElms_brch(NE,NB,NZ), &
@@ -4133,6 +4161,7 @@ module PlantBranchMod
       ENDDO
       IF(CanPBranchHeight(NB,NZ).GT.0._r8) &
         RSpecKillPetol=MIN(RSpecKillPetol,MAX(0._r8,PetoleLength_node(K,NB,NZ))/CanPBranchHeight(NB,NZ))
+      ENDIF
       !
       !       NON-REMOBILIZABLE C,N,P BECOMES LitrFall ALLOCATED
       !       TO FRACTIONS SET IN 'STARTQ'
@@ -4183,6 +4212,18 @@ module PlantBranchMod
   ENDIF
   call PrintInfo('end '//subname)
   END associate
-  end subroutine SenescenceBranch  
+  end subroutine SenescenceBranch
+
+! --- Jing Tao (2026-12-02, branch fix/r2-senesc-overflow) ---
+! The smaller of frac and pool/initial, for initial > 0 and pool >= 0, formed without a quotient above frac:
+! pool/initial is taken only where pool < frac*initial, so it lies below frac (at most 1) and cannot overflow
+! however small a positive initial is. Used by SenescenceBranch when guard_senesc_overflow is on.
+  pure function SenescClipFrac(frac,pool,initial) result(clipped)
+  implicit none
+  real(r8), intent(in) :: frac,pool,initial
+  real(r8) :: clipped
+  clipped=frac
+  IF(pool.LT.frac*initial)clipped=pool/initial
+  end function SenescClipFrac
   ![tail]
 end module PlantBranchMod

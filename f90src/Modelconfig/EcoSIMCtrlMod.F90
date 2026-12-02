@@ -60,6 +60,14 @@ implicit none
 ! Off by default, so a run reproduces the previous behaviour exactly.
   logical :: bound_canopy_psi = .false.
 
+! --- Jing Tao (2026-12-02, branch fix/r2-senesc-overflow) ---
+! Clip the fraction of the oldest leaf and petiole node killed in node-age turnover (SenescenceBranch,
+! PlantBranchMod) by comparing each remaining pool with that fraction times its initial pool, instead of
+! dividing by the initial pool: a subnormal initial nitrogen or phosphorus pool passes the > 0 guard and
+! the division overflows, which the build traps (EcoSIM_Kougarok round 2, 6.72e-311 under gdb).
+! Off by default, so a run reproduces the previous behaviour exactly.
+  logical :: guard_senesc_overflow = .false.
+
 ! --- Jing Tao ---
 ! absolute floor [gC] on the carbon-pool DENOMINATOR in the leaf nutrient-withdrawal
 ! division. Far below any physically meaningful pool (a healthy stand carries
